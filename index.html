@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>美比拌飯 map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&family=Outfit:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* EXPERIMENT: @mabimbap's TikToks mapped; same design as the @1000ccfoodie map, plus a category filter (food / shopping / sights / stays)
+   VOICE: friendly city guide, a friend's saved-places list
+   IDEA: a folded street map with sticky-note pins
+   PICTURE: the map itself, full height
+   COLOUR and TYPE: paper white, ink, Taipei-taxi yellow pins; Outfit + Noto Sans TC
+   LAYOUT: left panel shows either the list or one place (with close), map right; phones: map on top */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#16181b,#eef0f2);--mute:light-dark(#5d646c,#a3aab2);--line:light-dark(#e6e8eb,#2a2e33);--pin:#ffcc1a;--card:light-dark(#f6f7f8,#1d2024)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,"Noto Sans TC",system-ui,sans-serif;display:grid;grid-template-columns:min(560px,45vw) 1fr;overflow:hidden}
+aside{display:flex;flex-direction:column;border-right:1px solid var(--line);overflow:hidden}
+header{padding:20px 20px 12px}
+h1{margin:0;font-size:28px;line-height:1.05}
+header p{margin:4px 0 0;color:var(--mute);font-size:14px}
+#listView{display:flex;flex-direction:column;min-height:0;flex:1}
+#list{list-style:none;margin:0;padding:0 12px 12px;overflow-y:auto;flex:1}
+header a{color:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 20px 12px}
+.chips button{all:unset;box-sizing:border-box;min-height:34px;padding:0 12px;border-radius:999px;background:var(--card);font-size:14px;cursor:pointer;white-space:nowrap}
+.chips button[aria-pressed=true]{background:var(--pin);color:#16181b;font-weight:700}
+.chips button:focus-visible{outline:2px solid var(--pin)}
+.hrs{color:var(--mute);font-size:12px}
+.rt{font-weight:700;color:light-dark(#8a6400,#ffcc1a)}
+.search{padding:0 20px 10px}
+.search input{width:100%;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:16px Outfit,"Noto Sans TC",sans-serif}
+.search input:focus-visible{outline:2px solid var(--pin);border-color:transparent}
+.none{padding:12px 10px;color:var(--mute);font-size:15px}
+#list button{all:unset;box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;min-height:52px;padding:8px 10px;border-radius:10px;cursor:pointer}
+#list button:hover,#list button[aria-current=true]{background:var(--card)}
+#list button:focus-visible{outline:2px solid var(--pin)}
+.dot{flex:none;width:28px;height:28px;border-radius:50%;background:var(--pin);color:#16181b;display:grid;place-items:center;font-weight:700;font-size:13px}
+.nm{font-weight:700}.sub{color:var(--mute);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#detail{flex:1;overflow-y:auto;padding:16px 20px 24px}
+[hidden]{display:none!important}
+.top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.close{all:unset;box-sizing:border-box;flex:none;width:44px;height:44px;margin:-6px -8px 0 0;border-radius:50%;display:grid;place-items:center;font-size:26px;line-height:1;cursor:pointer;color:var(--ink)}
+.close:hover{background:var(--card)}.close:focus-visible{outline:2px solid var(--pin)}
+#detail h2{margin:0;font-size:22px;line-height:1.15}
+#detail .note{font-size:14px;margin:0 0 12px}
+#detail .addr{color:var(--mute);font-size:14px;margin:4px 0 10px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.links a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:999px;background:var(--card);color:var(--ink);text-decoration:none;font-size:14px;font-weight:500}
+.links a:hover{background:var(--pin);color:#16181b}
+.player{width:100%;max-width:540px;height:max(620px,calc(100vh - 220px));margin:0 auto;border:0;border-radius:12px;background:var(--card);display:block}
+.empty{color:var(--mute);font-size:15px}
+#map{height:100%}
+.pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pin);border:2px solid #16181b;box-shadow:0 3px 8px #0004;display:grid;place-items:center}
+.pin span{transform:rotate(45deg);font:700 12px Outfit,sans-serif;color:#16181b}
+.pin.on{background:#ff5a36!important}
+.pin.c-Shopping{background:#7cc6ff}.pin.c-Sights{background:#8be08b}.pin.c-Stays{background:#d7b8ff}
+.cdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;border:1px solid #16181b;vertical-align:0}
+.cdot.c-Food{background:var(--pin)}.cdot.c-Shopping{background:#7cc6ff}.cdot.c-Sights{background:#8be08b}.cdot.c-Stays{background:#d7b8ff}
+.dot.c-Shopping{background:#7cc6ff}.dot.c-Sights{background:#8be08b}.dot.c-Stays{background:#d7b8ff}
+.tag{font-size:12px;font-weight:700;color:var(--mute)}
+@media(max-width:760px){body{grid-template-columns:1fr;grid-template-rows:42vh 1fr;overflow:auto}#map{grid-row:1}aside{grid-row:2;border:0}#list{overflow:visible}.player{height:80vh}}
+</style>
+</head>
+<body>
+<aside>
+  <div id="listView">
+    <header>
+      <h1>美比拌飯 map</h1>
+      <p><span id="count">Loading places…</span> · from <a href="https://www.tiktok.com/@mabimbap" target="_blank" rel="noopener">@mabimbap</a>'s 268 TikToks (all of them)</p>
+    </header>
+    <div class="chips" id="cats" role="group" aria-label="Filter by category"></div>
+    <div class="chips" id="chips" role="group" aria-label="Filter by city"></div>
+    <div class="search"><label for="q" class="hrs">Search name, dish or area</label><input id="q" type="search" placeholder="e.g. 火鍋, brunch, 信義" autocomplete="off"></div>
+    <ul id="list"></ul>
+    <p class="none" id="none" hidden>No places match.</p>
+  </div>
+  <section id="detail" hidden></section>
+</aside>
+<div id="map" role="region" aria-label="Map of places"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<style>.cl{background:#ffcc1a;color:#16181b;border:2px solid #16181b;border-radius:50%;display:grid;place-items:center;font:700 13px Outfit,system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35)}</style>
+<script>
+{
+// Places come from places.json, built from @mabimbap captions (see NOTES.md).
+// Each place has a category (Food, Shopping, Sights, Stays) that colours its pin and has its own filter.
+// Left panel shows the list, or one place's detail with a close (×) button.
+// approx:true means the pin is on the right street, not confirmed to the door.
+(async () => {
+let PLACES = [];
+try { PLACES = await (await fetch("places.json", {cache: "no-store"})).json(); }
+catch (e) { document.getElementById("count").textContent = "Couldn't load places.json"; return; }
+
+const CATNAME = {Food: "Food & drink", Shopping: "Shopping", Sights: "Sights & activities", Stays: "Stays"};
+const CATORDER = ["Food", "Shopping", "Sights", "Stays"];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function embedUrl(url){
+  let m = url.match(/instagram\.com\/(reel|reels|p)\/([\w-]+)/);
+  if (m) return `https://www.instagram.com/${m[1] === "p" ? "p" : "reel"}/${m[2]}/embed/`;
+  m = url.match(/tiktok\.com\/.*\/video\/(\d+)/);
+  if (m) return `https://www.tiktok.com/player/v1/${m[1]}?description=1&music_info=1&rel=0`;
+  return null;
+}
+
+const map = L.map("map", {zoomControl: true}).setView([25.045, 121.535], 13);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+
+const icon = (i, on) => L.divIcon({className: "", iconSize: [30,30], iconAnchor: [15,30],
+  html: `<div class="pin c-${PLACES[i].category}${on ? " on" : ""}"><span>${i+1}</span></div>`});
+
+// Several hundred pins: group nearby ones into numbered circles until zoomed in.
+const cluster = L.markerClusterGroup({showCoverageOnHover: false, maxClusterRadius: 45, disableClusteringAtZoom: 17,
+  iconCreateFunction: c => { const n = c.getChildCount(), d = n < 10 ? 34 : n < 100 ? 42 : 50;
+    return L.divIcon({className: "", iconSize: [d, d], html: `<div class="cl" style="width:${d}px;height:${d}px">${n}</div>`}); }}).addTo(map);
+PLACES.forEach(p => { p.note = p.note || p.highlight || ""; });
+
+const list = document.getElementById("list");
+const detail = document.getElementById("detail");
+const listView = document.getElementById("listView");
+document.getElementById("count").textContent =
+  `${PLACES.length} places`;
+
+// Places sharing one address (e.g. stalls in the same market) get nudged apart so every pin can be clicked.
+const seen = {};
+const pinned = PLACES.filter(p => p.lat != null);
+pinned.forEach(p => { const k = p.lat.toFixed(5)+","+p.lng.toFixed(5); const n = seen[k] = (seen[k] || 0) + 1;
+  p.key = k; if (n > 1) { const a = (n - 2) * 2.1; p.lat += Math.sin(a) * 0.00017; p.lng += Math.cos(a) * 0.00019; } });
+PLACES.forEach(p => p.shared = seen[p.key] > 1);
+
+list.innerHTML = PLACES.map((p, i) => `<li><button data-i="${i}">
+  <span class="dot c-${p.category}">${i+1}</span>
+  <span><span class="nm">${esc(p.name)}</span><br><span class="sub">${esc(p.note)}</span><br><span class="hrs"><span class="tag">${esc(CATNAME[p.category])}</span> · ${p.area ? esc(p.area) + " · " : ""}${esc(p.city)}${p.lat == null ? " · no pin" : ""}</span></span>
+</button></li>`).join("");
+
+const markers = PLACES.map((p, i) => p.lat == null ? null :
+  L.marker([p.lat, p.lng], {icon: icon(i), title: p.name}).on("click", () => select(i)));
+
+let current = -1;
+function select(i){
+  if (current >= 0) markers[current]?.setIcon(icon(current));
+  current = i;
+  const p = PLACES[i];
+  markers[i]?.setIcon(icon(i, true));
+  if (p.lat != null) map.flyTo([p.lat, p.lng], p.shared ? 18 : Math.max(map.getZoom(), 17), {duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 0.8});
+  list.querySelectorAll("button").forEach(b => b.setAttribute("aria-current", b.dataset.i == i));
+  const src = embedUrl(p.video);
+  const gmaps = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.address || (p.lat != null ? `${p.lat},${p.lng}` : `${p.name} ${p.area || ""} ${p.city}`));
+  detail.innerHTML = `
+    <div class="top"><h2>${esc(p.name)}</h2><button class="close" id="close" aria-label="Close and show all places">&times;</button></div>
+    <p class="tag"><span class="cdot c-${p.category}"></span>${esc(CATNAME[p.category])}</p>
+    <p class="addr">${p.address ? esc(p.address) + " · " : "No address in the caption · "}${p.area ? `${esc(p.area)}, ` : ""}${esc(p.city)}${p.lat == null ? "<br><em>No pin: not found on the map. Use the Google Maps link.</em>" : p.approx ? "<br><em>Pin is approximate (street level)</em>" : ""}${p.shared ? "<br><em>Shares an address with other stalls; pins are spread slightly</em>" : ""}</p>
+    <p class="note"><b>Hours:</b> ${esc(p.hours || "Not in caption")}${p.phone ? `<br><b>Phone:</b> ${esc(p.phone)}` : ""}</p>
+    ${p.note ? `<p class="note"><b>She says:</b> ${esc(p.note)}</p>` : ""}${p.notes ? `<p class="note">${esc(p.notes)}</p>` : ""}
+    <div class="links">
+      <a href="${esc(gmaps)}" target="_blank" rel="noopener">Open in Google Maps</a>
+      <a href="${esc(p.video)}" target="_blank" rel="noopener">Original post @mabimbap</a>
+    </div>
+    ${src ? `<iframe class="player" src="${esc(src)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy" title="Video for ${esc(p.name)}"></iframe>`
+          : `<p class="empty">This link type can't be embedded. Use “Original post”.</p>`}`;
+  listView.hidden = true;
+  detail.hidden = false;
+  detail.scrollTop = 0;
+  document.getElementById("close").focus({preventScroll: true});
+}
+
+function closeDetail(){
+  if (current < 0) return;
+  markers[current]?.setIcon(icon(current));
+  const b = list.querySelector(`button[data-i="${current}"]`);
+  current = -1;
+  detail.hidden = true;
+  detail.innerHTML = "";   // stops the video
+  listView.hidden = false;
+  list.querySelectorAll("button").forEach(x => x.removeAttribute("aria-current"));
+  b?.focus({preventScroll: true});
+}
+
+detail.addEventListener("click", e => { if (e.target.closest("#close")) closeDetail(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
+
+list.addEventListener("click", e => { const b = e.target.closest("button"); if (b) select(+b.dataset.i); });
+
+// City filter + search. Both apply together; the map fits whatever is shown.
+const chips = document.getElementById("chips"), q = document.getElementById("q"), none = document.getElementById("none");
+const ORDER = ["Taipei","New Taipei","Keelung","Taoyuan","Hsinchu","Hsinchu County","Miaoli","Taichung","Changhua","Nantou","Yunlin","Chiayi","Chiayi County","Tainan","Kaohsiung","Pingtung","Yilan","Hualien","Taitung","Penghu","Kinmen"];
+const cities = [...new Set(PLACES.map(p => p.city))].sort((a, b) => { const x = ORDER.indexOf(a), y = ORDER.indexOf(b);
+  return x < 0 && y < 0 ? countOf(b) - countOf(a) : (x < 0 ? 999 : x) - (y < 0 ? 999 : y); });
+function countOf(c){ return PLACES.filter(p => c === "All" || p.city === c).length; }
+let filter = "All", cat = "All";
+chips.innerHTML = cities.length < 2 ? "" : ["All", ...cities].map(c => `<button aria-pressed="${c === "All"}" data-c="${esc(c)}">${c === "All" ? "All cities" : esc(c)} ${countOf(c)}</button>`).join("");
+const cats = document.getElementById("cats");
+const CATS = CATORDER.filter(c => PLACES.some(p => p.category === c));
+cats.innerHTML = ["All", ...CATS].map(c => `<button aria-pressed="${c === "All"}" data-c="${c}">${c === "All" ? "Everything" : `<span class="cdot c-${c}"></span>${CATNAME[c]}`} ${PLACES.filter(p => c === "All" || p.category === c).length}</button>`).join("");
+cats.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  cat = b.dataset.c;
+  cats.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  apply(true);
+});
+const norm = t => String(t || "").toLowerCase();
+function apply(fit){
+  const term = norm(q.value.trim()), shown = [], layers = [];
+  let n = 0;
+  PLACES.forEach((p, i) => {
+    const on = (filter === "All" || p.city === filter) && (cat === "All" || p.category === cat) &&
+      (!term || [p.name, p.note, p.notes, p.area, p.city, p.address, p.highlight, CATNAME[p.category]].some(t => norm(t).includes(term)));
+    list.children[i].hidden = !on;
+    if (on) n++;
+    if (markers[i] && on) { layers.push(markers[i]); shown.push([p.lat, p.lng]); }
+  });
+  cluster.clearLayers(); cluster.addLayers(layers);
+  document.getElementById("count").textContent = n === PLACES.length ? `${n} places` : `${n} of ${PLACES.length} places`;
+  none.hidden = n > 0;
+  if (fit && shown.length) { map.stop(); map.fitBounds(L.latLngBounds(shown).pad(0.2), {maxZoom: 16}); }
+}
+chips.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  filter = b.dataset.c;
+  chips.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  apply(true);
+});
+let qt; q.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => apply(true), 200); });
+
+// Open on Taipei + New Taipei when the creator has places there; "All cities" shows everything.
+apply(false);
+const metro = pinned.filter(p => ["Taipei", "New Taipei"].includes(p.city));
+if (pinned.length) map.fitBounds(L.latLngBounds((metro.length ? metro : pinned).map(p => [p.lat, p.lng])).pad(0.05), {maxZoom: 15});
+})();
+}
+</script>
+</body>
+</html>
